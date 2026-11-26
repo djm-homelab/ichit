@@ -1,0 +1,239 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\ClubApp;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ClubAppTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected $seed = true;
+
+    public function test_dashboard_renders(): void
+    {
+        $this->get('/')->assertOk()->assertSee('Overview')->assertSee('MySQL connected');
+    }
+
+    public function test_seeding_preserves_existing_database_settings(): void
+    {
+        DB::table('settings')->where('title', 'shout')->update(['value' => 28.50]);
+        DB::table('settings')->where('title', 'member_warning')->update(['value' => 175]);
+
+        app(DatabaseSeeder::class)->run();
+
+        $this->assertEquals(28.5, (float) DB::table('settings')->where('title', 'shout')->value('value'));
+        $this->assertEquals(175, (float) DB::table('settings')->where('title', 'member_warning')->value('value'));
+    }
+
+    public function test_member_sale_updates_balance_stock_purchase_and_journal_atomically(): void
+    {
+        $memberId = (int) DB::table('members')->insertGetId([
+            'first_name' => 'Avery',
+            'last_name' => 'Example',
+            'rank_id' => 1,
+            'ara' => true,
+            'active' => true,
+            'balance' => 0,
+        ], 'm_id');
+        $categoryId = (int) DB::table('category')->insertGetId([
+            'cat_name' => 'Drinks',
+            'default_price' => 4.50,
+        ], 'cat_id');
+        $productId = (int) DB::table('item')->insertGetId([
+            'name' => 'Soda',
+            'category' => $categoryId,
+            'active' => true,
+            'price' => 4.50,
+            'stock' => 3,
+            'stocktaken' => true,
+        ], 'prod_id');
+
+        Livewire::test(ClubApp::class)
+            ->set('memberId', $memberId)
+            ->call('sell', $productId)
+            ->call('sell', $productId)
+            ->assertHasNoErrors();
+
+        $this->assertEquals(9, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
+        $this->assertSame(1, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
+        $this->assertSame(2, DB::table('purchase')->where('m_id', $memberId)->where('prod_id', $productId)->count());
+        $this->assertDatabaseHas('purchase', ['m_id' => $memberId, 'prod_id' => $productId]);
+        $this->assertDatabaseHas('journal', ['event_type' => 400, 'member_id' => $memberId, 'product_id' => $productId]);
+    }
+
+    public function test_payment_and_manual_charge_update_the_member_ledger(): void
+    {
+        $memberId = (int) DB::table('members')->insertGetId([
+            'first_name' => 'Avery',
+            'last_name' => 'Example',
+            'rank_id' => 1,
+            'ara' => true,
+            'active' => true,
+            'balance' => 10,
+        ], 'm_id');
+
+        Livewire::test(ClubApp::class)
+            ->set('memberId', $memberId)
+            ->set('paymentAmount', '3.25')
+            ->set('paymentMethod', 'EFT')
+            ->call('recordPayment')
+            ->set('chargeAmount', '2.00')
+            ->set('chargeComment', 'Club supplies')
+            ->call('addCharge')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(8.75, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
+        $this->assertDatabaseHas('payment', ['m_id' => $memberId, 'amount' => 3.25, 'method' => 'EFT']);
+        $this->assertDatabaseHas('journal', ['event_type' => 500, 'member_id' => $memberId]);
+        $this->assertDatabaseHas('journal', ['event_type' => 601, 'member_id' => $memberId, 'comment' => 'Club supplies']);
+    }
+
+    public function test_subscription_is_added_only_to_active_members(): void
+    {
+        $activeId = (int) DB::table('members')->insertGetId([
+            'first_name' => 'Active',
+            'last_name' => 'Member',
+            'rank_id' => 1,
+            'ara' => true,
+            'active' => true,
+            'balance' => 0,
+        ], 'm_id');
+        $inactiveId = (int) DB::table('members')->insertGetId([
+            'first_name' => 'Inactive',
+            'last_name' => 'Member',
+            'rank_id' => 1,
+            'ara' => true,
+            'active' => false,
+            'balance' => 0,
+        ], 'm_id');
+
+        Livewire::test(ClubApp::class)
+            ->call('addSubscriptions')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(5, (float) DB::table('members')->where('m_id', $activeId)->value('balance'));
+        $this->assertEquals(0, (float) DB::table('members')->where('m_id', $inactiveId)->value('balance'));
+        $this->assertDatabaseHas('journal', ['event_type' => 600, 'member_id' => $activeId]);
+        $this->assertDatabaseMissing('journal', ['event_type' => 600, 'member_id' => $inactiveId]);
+    }
+
+    public function test_stock_receipt_writeoff_and_count_are_journaled(): void
+    {
+        $categoryId = (int) DB::table('category')->insertGetId([
+            'cat_name' => 'Drinks',
+            'default_price' => 4.50,
+        ], 'cat_id');
+        $productId = (int) DB::table('item')->insertGetId([
+            'name' => 'Soda',
+            'category' => $categoryId,
+            'active' => true,
+            'price' => 4.50,
+            'stock' => 3,
+            'stocktaken' => true,
+        ], 'prod_id');
+
+        Livewire::test(ClubApp::class)
+            ->set('stockProductId', $productId)
+            ->set('stockQuantity', '5')
+            ->set('stockCost', '2.00')
+            ->call('adjustStock')
+            ->set('writeOffQuantity', '2')
+            ->set('stockComment', 'Damaged')
+            ->call('writeOffStock')
+            ->set('countedStock', '4')
+            ->call('recordStockCount')
+            ->assertHasNoErrors();
+
+        $this->assertSame(4, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
+        $this->assertDatabaseHas('restock', ['prod_id' => $productId, 'qty' => 5]);
+        $this->assertDatabaseHas('journal', ['event_type' => 402, 'product_id' => $productId]);
+        $this->assertDatabaseHas('journal', ['event_type' => 401, 'product_id' => $productId]);
+        $this->assertDatabaseHas('journal', ['event_type' => 404, 'product_id' => $productId]);
+    }
+
+    public function test_category_can_be_created_and_renamed(): void
+    {
+        Livewire::test(ClubApp::class)
+            ->set('categoryName', 'Drinks')
+            ->set('categoryPrice', '4.50')
+            ->call('saveCategory')
+            ->assertHasNoErrors()
+            ->assertSet('categoryName', '');
+
+        $categoryId = (int) DB::table('category')->value('cat_id');
+
+        Livewire::test(ClubApp::class)
+            ->call('editCategory', $categoryId)
+            ->set('categoryName', 'Cold drinks')
+            ->call('saveCategory')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('category', ['cat_id' => $categoryId, 'cat_name' => 'Cold drinks']);
+        $this->assertDatabaseHas('journal', ['event_type' => 301, 'comment' => 'Category modified: Cold drinks']);
+    }
+
+    public function test_stock_tracked_sale_cannot_oversell(): void
+    {
+        $memberId = (int) DB::table('members')->insertGetId([
+            'first_name' => 'Avery',
+            'last_name' => 'Example',
+            'rank_id' => 1,
+            'ara' => true,
+            'active' => true,
+            'balance' => 0,
+        ], 'm_id');
+        $categoryId = (int) DB::table('category')->insertGetId([
+            'cat_name' => 'Drinks',
+            'default_price' => 4.50,
+        ], 'cat_id');
+        $productId = (int) DB::table('item')->insertGetId([
+            'name' => 'Soda',
+            'category' => $categoryId,
+            'active' => true,
+            'price' => 4.50,
+            'stock' => 0,
+            'stocktaken' => true,
+        ], 'prod_id');
+
+        Livewire::test(ClubApp::class)
+            ->set('memberId', $memberId)
+            ->call('sell', $productId)
+            ->assertHasErrors('sale');
+
+        $this->assertEquals(0, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
+        $this->assertDatabaseMissing('purchase', ['m_id' => $memberId, 'prod_id' => $productId]);
+        $this->assertDatabaseMissing('journal', ['event_type' => 400, 'member_id' => $memberId, 'product_id' => $productId]);
+    }
+
+    public function test_shout_sale_debits_the_shared_balance_and_stock(): void
+    {
+        DB::table('settings')->where('title', 'shout')->update(['value' => 8]);
+        $categoryId = (int) DB::table('category')->insertGetId([
+            'cat_name' => 'Drinks',
+            'default_price' => 4.50,
+        ], 'cat_id');
+        $productId = (int) DB::table('item')->insertGetId([
+            'name' => 'Soda',
+            'category' => $categoryId,
+            'active' => true,
+            'price' => 4.50,
+            'stock' => 1,
+            'stocktaken' => true,
+        ], 'prod_id');
+
+        Livewire::test(ClubApp::class)
+            ->set('saleMode', 'shout')
+            ->call('sell', $productId)
+            ->assertHasNoErrors();
+
+        $this->assertEquals(3.5, (float) DB::table('settings')->where('title', 'shout')->value('value'));
+        $this->assertSame(0, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
+        $this->assertDatabaseHas('journal', ['event_type' => 502, 'product_id' => $productId]);
+    }
+}

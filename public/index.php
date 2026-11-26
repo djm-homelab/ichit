@@ -1,72 +1,20 @@
 <?php
 
-include "../includes/globalfunc.php";
-include "../includes/sqlfunc.php";
-include "../classes/member.php";
-include "../classes/product.php";
-include "../classes/category.php";
+use Illuminate\Foundation\Application;
+use Illuminate\Http\Request;
 
+define('LARAVEL_START', microtime(true));
 
-readSettings();
-
-
-global $cleanPOST;
-global $cleanGET;
-$cleanPOST= sanitiseArray($_POST);
-$cleanGET= sanitiseArray($_GET);
-echo "<div class='display'>";
-if(isset($cleanGET['p'])) {
-    $displayPage = $cleanGET['p'];
-    switch(substr($displayPage, -3, 3)){
-        case "mbr":
-            $displayDir = "mbrmaintenance/";
-            include "../includes/mbrfunc.php";
-            break;
-        case "rod":
-            $displayDir = "prodmaintenance/";
-            include "../includes/prodfunc.php";
-            break;
-        case "rpt":
-            $displayDir = "reports/";
-            break;
-        case "ock":
-            $displayDir = "maintstock/";
-            include "../includes/prodfunc.php";
-            break;
-        case "adm":
-            $displayDir = "admin/";
-            break;
-        default: 
-            $displayDir = "";
-            break;
-    }
-    $pageRef = "../views/" . $displayDir . $displayPage . ".php";
-    //echo "$pageRef <br>";
-    if(file_exists($pageRef)) include $pageRef;
-    else {
-        include "../views/home.php";
-        showMessage("Error: Page does not exist");
-    }
-    
+// Determine if the application is in maintenance mode...
+if (file_exists($maintenance = __DIR__.'/../storage/framework/maintenance.php')) {
+    require $maintenance;
 }
-else {
-    
-    include "../views/home.php";
-}
-echo "</div>";
-include "../views/header.php";
-include "../views/footer.php";
 
-?>
-<script type="text/javascript">
-<!--
-    function toggle_visibility(id) {
-       var e = document.getElementById(id);
-       if(e.style.display == 'block')
-          e.style.display = 'none';
-       else
-          e.style.display = 'block';
-    }
-//-->
-</script>
+// Register the Composer autoloader...
+require __DIR__.'/../vendor/autoload.php';
 
+// Bootstrap Laravel and handle the request...
+/** @var Application $app */
+$app = require_once __DIR__.'/../bootstrap/app.php';
+
+$app->handleRequest(Request::capture());
