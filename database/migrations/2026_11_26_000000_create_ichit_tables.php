@@ -8,11 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (! Schema::hasTable('rank')) {
-            Schema::create('rank', function (Blueprint $table): void {
-                $table->increments('rank_id');
-                $table->string('rank_abbrev', 8);
-                $table->string('rank_full', 32);
+        if (! Schema::hasTable('titles')) {
+            Schema::create('titles', function (Blueprint $table): void {
+                $table->increments('title_id');
+                $table->string('title_name', 16)->unique();
             });
         }
 
@@ -29,12 +28,12 @@ return new class extends Migration
                 $table->increments('m_id');
                 $table->string('last_name', 32);
                 $table->string('first_name', 32);
-                $table->unsignedInteger('rank_id')->nullable();
+                $table->unsignedInteger('title_id')->nullable();
                 $table->boolean('ara')->default(true);
                 $table->boolean('active')->default(true);
                 $table->decimal('balance', 5, 2)->default(0);
                 $table->unique(['last_name', 'first_name']);
-                $table->foreign('rank_id')->references('rank_id')->on('rank')->nullOnDelete();
+                $table->foreign('title_id')->references('title_id')->on('titles')->nullOnDelete();
             });
         }
 

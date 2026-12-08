@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -26,9 +27,9 @@ class ClubApp extends Component
 
     public string $lastName = '';
 
-    public ?int $rankId = null;
+    public ?int $titleId = null;
 
-    public bool $ara = true;
+    public bool $paysSubs = true;
 
     public bool $active = true;
 
@@ -76,18 +77,95 @@ class ClubApp extends Component
 
     public array $settings = [];
 
+    public string $profileFirstName = '';
+
+    public string $profileLastName = '';
+
+    public string $profileEmail = '';
+
+    public string $profileUsername = '';
+
+    public string $currentPassword = '';
+
+    public string $newPassword = '';
+
+    public string $newPasswordConfirmation = '';
+
     public function mount(): void
     {
         $this->unitName = (string) (DB::table('unit_name')->value('name') ?? 'Social Club');
         $this->settings = DB::table('settings')->pluck('value', 'title')->all();
+        $this->profileFirstName = auth()->user()->first_name;
+        $this->profileLastName = auth()->user()->last_name;
+        $this->profileEmail = auth()->user()->email;
+        $this->profileUsername = auth()->user()->username;
     }
 
     public function selectSection(string $section): void
     {
-        if (in_array($section, ['overview', 'sales', 'members', 'stock', 'reports', 'settings'], true)) {
+        if ($section === 'settings') {
+            abort_unless(auth()->user()->is_admin, 403);
+        }
+
+        if (in_array($section, ['overview', 'sales', 'members', 'stock', 'reports', 'settings', 'profile'], true)) {
             $this->section = $section;
             $this->resetValidation();
         }
+    }
+
+    public function saveProfile(): void
+    {
+        $user = auth()->user();
+        $validated = $this->validate([
+            'profileFirstName' => ['required', 'string', 'max:255'],
+            'profileLastName' => ['required', 'string', 'max:255'],
+            'profileEmail' => ['required', 'email', 'lowercase', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'profileUsername' => ['required', 'lowercase', 'alpha_dash', 'min:3', 'max:32', Rule::unique('users', 'username')->ignore($user->id)],
+        ]);
+
+        $member = DB::table('members')->where('user_id', $user->id)->first();
+        $duplicateMember = DB::table('members')
+            ->where('first_name', $validated['profileFirstName'])
+            ->where('last_name', $validated['profileLastName'])
+            ->when($member, fn ($query) => $query->where('m_id', '!=', $member->m_id))
+            ->exists();
+        if ($duplicateMember) {
+            $this->addError('profileFirstName', 'A member with this name already exists.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($user, $validated): void {
+            $user->fill([
+                'name' => $validated['profileFirstName'].' '.$validated['profileLastName'],
+                'first_name' => $validated['profileFirstName'],
+                'last_name' => $validated['profileLastName'],
+                'email' => $validated['profileEmail'],
+                'username' => $validated['profileUsername'],
+            ])->save();
+        });
+
+        session()->flash('notice', 'Your account and member details have been updated.');
+    }
+
+    public function changePassword(): void
+    {
+        $validated = $this->validate([
+            'currentPassword' => ['required', 'string'],
+            'newPassword' => ['required', 'string', 'min:12', 'confirmed:newPasswordConfirmation'],
+        ]);
+
+        $user = auth()->user();
+        if (! Hash::check($validated['currentPassword'], $user->password)) {
+            $this->addError('currentPassword', 'The current password is incorrect.');
+
+            return;
+        }
+
+        $user->password = $validated['newPassword'];
+        $user->save();
+        $this->reset(['currentPassword', 'newPassword', 'newPasswordConfirmation']);
+        session()->flash('notice', 'Your password has been changed.');
     }
 
     public function sell(int $productId): void
@@ -135,6 +213,7 @@ class ClubApp extends Component
                         'prod_id' => $product->prod_id,
                         'm_id' => $member->m_id,
                     ]),
+                    'user_id' => auth()->id(),
                 ]);
                 $this->journal(400, (int) $member->m_id, (int) $product->prod_id, 'Member purchase');
             } elseif ($this->saleMode === 'shout') {
@@ -207,9 +286,9 @@ class ClubApp extends Component
         $validated = $this->validate([
             'firstName' => ['required', 'string', 'max:32'],
             'lastName' => ['required', 'string', 'max:32'],
-            'rankId' => ['required', 'integer', 'exists:rank,rank_id'],
+            'titleId' => ['required', 'integer', 'exists:titles,title_id'],
             'editingMemberId' => ['nullable', 'integer', 'exists:members,m_id'],
-            'ara' => ['boolean'],
+            'paysSubs' => ['boolean'],
             'active' => ['boolean'],
         ]);
 
@@ -228,8 +307,8 @@ class ClubApp extends Component
         $data = [
             'first_name' => $validated['firstName'],
             'last_name' => $validated['lastName'],
-            'rank_id' => $validated['rankId'],
-            'ara' => $validated['ara'],
+            'title_id' => $validated['titleId'],
+            'pays_subs' => $validated['paysSubs'],
             'active' => $validated['active'],
         ];
 
@@ -253,15 +332,15 @@ class ClubApp extends Component
         $this->editingMemberId = $memberId;
         $this->firstName = $member->first_name;
         $this->lastName = $member->last_name;
-        $this->rankId = (int) $member->rank_id;
-        $this->ara = (bool) $member->ara;
+        $this->titleId = (int) $member->title_id;
+        $this->paysSubs = (bool) $member->pays_subs;
         $this->active = (bool) $member->active;
     }
 
     public function resetMemberForm(): void
     {
-        $this->reset(['editingMemberId', 'firstName', 'lastName', 'rankId']);
-        $this->ara = true;
+        $this->reset(['editingMemberId', 'firstName', 'lastName', 'titleId']);
+        $this->paysSubs = true;
         $this->active = true;
         $this->resetValidation();
     }
@@ -300,6 +379,7 @@ class ClubApp extends Component
                 'dtg' => $this->nextTimestamp('payment', ['m_id' => $memberId]),
                 'amount' => $this->paymentAmount,
                 'method' => $this->paymentMethod,
+                'user_id' => auth()->id(),
             ]);
             $this->journal(500, $memberId, null, $this->paymentComment ?: 'Member payment recorded');
         });
@@ -336,6 +416,8 @@ class ClubApp extends Component
 
     public function addSubscriptions(): void
     {
+        abort_unless(auth()->user()->is_admin, 403);
+
         $amount = (float) ($this->settings['subs_amount'] ?? 0);
         if ($amount <= 0) {
             $this->addError('settings.subs_amount', 'Set a subscription amount greater than zero first.');
@@ -344,7 +426,12 @@ class ClubApp extends Component
         }
 
         DB::transaction(function () use ($amount): void {
-            $members = DB::table('members')->where('active', true)->orderBy('m_id')->lockForUpdate()->get();
+            $members = DB::table('members')
+                ->where('active', true)
+                ->where('pays_subs', true)
+                ->orderBy('m_id')
+                ->lockForUpdate()
+                ->get();
             foreach ($members as $member) {
                 if ((float) $member->balance + $amount > 999.99) {
                     throw ValidationException::withMessages([
@@ -483,6 +570,7 @@ class ClubApp extends Component
                 'price' => $validated['stockCost'],
                 'qty' => $validated['stockQuantity'],
                 'dtg' => $this->nextTimestamp('restock', ['prod_id' => $product->prod_id]),
+                'user_id' => auth()->id(),
             ]);
             $this->journal(402, null, (int) $product->prod_id, 'Restocked '.$validated['stockQuantity']);
         });
@@ -543,6 +631,8 @@ class ClubApp extends Component
 
     public function saveSettings(): void
     {
+        abort_unless(auth()->user()->is_admin, 403);
+
         $this->validate([
             'unitName' => ['required', 'string', 'max:32'],
             'settings.member_green' => ['required', 'numeric', 'min:0', 'max:999.99'],
@@ -575,6 +665,8 @@ class ClubApp extends Component
 
     public function generateBills(): void
     {
+        abort_unless(auth()->user()->is_admin, 403);
+
         DB::transaction(function (): void {
             $this->journal(700, null, null, 'Bill balances recorded');
             foreach (DB::table('members')->orderBy('m_id')->lockForUpdate()->get() as $member) {
@@ -592,6 +684,7 @@ class ClubApp extends Component
             'member_id' => $memberId,
             'product_id' => $productId,
             'comment' => $comment,
+            'user_id' => auth()->id(),
         ]);
     }
 
@@ -611,14 +704,14 @@ class ClubApp extends Component
     public function render()
     {
         $members = DB::table('members')
-            ->leftJoin('rank', 'members.rank_id', '=', 'rank.rank_id')
+            ->leftJoin('titles', 'members.title_id', '=', 'titles.title_id')
             ->when($this->search !== '', fn ($query) => $query->where(function ($query): void {
                 $query->where('first_name', 'like', '%'.$this->search.'%')
                     ->orWhere('last_name', 'like', '%'.$this->search.'%');
             }))
-            ->orderBy('rank.rank_id')
+            ->orderBy('titles.title_name')
             ->orderBy('last_name')
-            ->select('members.*', 'rank.rank_abbrev', 'rank.rank_full')
+            ->select('members.*', 'titles.title_name')
             ->get();
 
         $products = DB::table('item')
@@ -631,21 +724,24 @@ class ClubApp extends Component
         return view('livewire.club-app', [
             'members' => $members,
             'activeMembers' => DB::table('members')
-                ->leftJoin('rank', 'members.rank_id', '=', 'rank.rank_id')
+                ->leftJoin('titles', 'members.title_id', '=', 'titles.title_id')
                 ->where('members.active', true)
                 ->orderBy('members.last_name')
-                ->select('members.*', 'rank.rank_abbrev')
+                ->select('members.*', 'titles.title_name')
                 ->get(),
-            'ranks' => DB::table('rank')->orderBy('rank_id')->get(),
+            'titles' => DB::table('titles')
+                ->orderByRaw("CASE title_name WHEN 'Mr' THEN 1 WHEN 'Mrs' THEN 2 WHEN 'Miss' THEN 3 WHEN 'Mx' THEN 4 WHEN 'Other' THEN 5 ELSE 6 END")
+                ->get(),
             'categories' => DB::table('category')->orderBy('cat_name')->get(),
             'products' => $products,
             'journal' => DB::table('journal')
                 ->leftJoin('event_types', 'journal.event_type', '=', 'event_types.event_type')
                 ->leftJoin('members', 'journal.member_id', '=', 'members.m_id')
                 ->leftJoin('item', 'journal.product_id', '=', 'item.prod_id')
+                ->leftJoin('users', 'journal.user_id', '=', 'users.id')
                 ->orderByDesc('journal.timestamp')
                 ->limit(40)
-                ->select('journal.*', 'event_types.event_description', 'members.first_name', 'members.last_name', 'item.name as product_name')
+                ->select('journal.*', 'event_types.event_description', 'members.first_name', 'members.last_name', 'item.name as product_name', 'users.username as actor_username')
                 ->get(),
             'stats' => [
                 'member_count' => DB::table('members')->where('active', true)->count(),
@@ -655,10 +751,10 @@ class ClubApp extends Component
                 'shout_balance' => DB::table('settings')->where('title', 'shout')->value('value') ?? 0,
             ],
             'balances' => DB::table('members')
-                ->leftJoin('rank', 'members.rank_id', '=', 'rank.rank_id')
+                ->leftJoin('titles', 'members.title_id', '=', 'titles.title_id')
                 ->orderByDesc('members.balance')
                 ->orderBy('members.last_name')
-                ->select('members.*', 'rank.rank_abbrev')
+                ->select('members.*', 'titles.title_name')
                 ->get(),
             'stockLevels' => $products->sortBy('stock')->values(),
             'lastBill' => DB::table('journal')->where('event_type', 700)->max('timestamp'),

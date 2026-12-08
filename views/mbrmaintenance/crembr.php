@@ -36,7 +36,7 @@ else {
         <input type="text" name="first_name">
     </p>
     <p>
-        ARA:
+        Pays subscriptions:
         <input type="checkbox" name="ara">
     </p>
     <input type="submit" value="Create Member">

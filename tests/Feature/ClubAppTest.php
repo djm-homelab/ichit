@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\ClubApp;
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -13,11 +14,48 @@ class ClubAppTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected $seed = true;
+    private User $actor;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+        $this->actor = User::factory()->create();
+        $this->actingAs($this->actor);
+    }
 
     public function test_dashboard_renders(): void
     {
         $this->get('/')->assertOk()->assertSee('Overview')->assertSee('MySQL connected');
+    }
+
+    public function test_member_titles_are_seeded_and_saved(): void
+    {
+        $this->assertSame(
+            ['Mr', 'Mrs', 'Miss', 'Mx', 'Other'],
+            DB::table('titles')
+                ->orderByRaw("CASE title_name WHEN 'Mr' THEN 1 WHEN 'Mrs' THEN 2 WHEN 'Miss' THEN 3 WHEN 'Mx' THEN 4 WHEN 'Other' THEN 5 ELSE 6 END")
+                ->pluck('title_name')
+                ->all(),
+        );
+
+        $missTitleId = (int) DB::table('titles')->where('title_name', 'Miss')->value('title_id');
+
+        Livewire::test(ClubApp::class)
+            ->set('firstName', 'Jamie')
+            ->set('lastName', 'Example')
+            ->set('titleId', $missTitleId)
+            ->set('paysSubs', false)
+            ->call('saveMember')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('members', [
+            'first_name' => 'Jamie',
+            'last_name' => 'Example',
+            'title_id' => $missTitleId,
+            'pays_subs' => false,
+        ]);
     }
 
     public function test_seeding_preserves_existing_database_settings(): void
@@ -36,8 +74,8 @@ class ClubAppTest extends TestCase
         $memberId = (int) DB::table('members')->insertGetId([
             'first_name' => 'Avery',
             'last_name' => 'Example',
-            'rank_id' => 1,
-            'ara' => true,
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => true,
             'active' => true,
             'balance' => 0,
         ], 'm_id');
@@ -63,8 +101,8 @@ class ClubAppTest extends TestCase
         $this->assertEquals(9, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
         $this->assertSame(1, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
         $this->assertSame(2, DB::table('purchase')->where('m_id', $memberId)->where('prod_id', $productId)->count());
-        $this->assertDatabaseHas('purchase', ['m_id' => $memberId, 'prod_id' => $productId]);
-        $this->assertDatabaseHas('journal', ['event_type' => 400, 'member_id' => $memberId, 'product_id' => $productId]);
+        $this->assertDatabaseHas('purchase', ['m_id' => $memberId, 'prod_id' => $productId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 400, 'member_id' => $memberId, 'product_id' => $productId, 'user_id' => $this->actor->id]);
     }
 
     public function test_payment_and_manual_charge_update_the_member_ledger(): void
@@ -72,8 +110,8 @@ class ClubAppTest extends TestCase
         $memberId = (int) DB::table('members')->insertGetId([
             'first_name' => 'Avery',
             'last_name' => 'Example',
-            'rank_id' => 1,
-            'ara' => true,
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => true,
             'active' => true,
             'balance' => 10,
         ], 'm_id');
@@ -89,27 +127,37 @@ class ClubAppTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertEquals(8.75, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
-        $this->assertDatabaseHas('payment', ['m_id' => $memberId, 'amount' => 3.25, 'method' => 'EFT']);
-        $this->assertDatabaseHas('journal', ['event_type' => 500, 'member_id' => $memberId]);
-        $this->assertDatabaseHas('journal', ['event_type' => 601, 'member_id' => $memberId, 'comment' => 'Club supplies']);
+        $this->assertDatabaseHas('payment', ['m_id' => $memberId, 'amount' => 3.25, 'method' => 'EFT', 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 500, 'member_id' => $memberId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 601, 'member_id' => $memberId, 'comment' => 'Club supplies', 'user_id' => $this->actor->id]);
     }
 
-    public function test_subscription_is_added_only_to_active_members(): void
+    public function test_subscription_is_added_only_to_active_members_who_pay_subscriptions(): void
     {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+
         $activeId = (int) DB::table('members')->insertGetId([
             'first_name' => 'Active',
             'last_name' => 'Member',
-            'rank_id' => 1,
-            'ara' => true,
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => true,
             'active' => true,
             'balance' => 0,
         ], 'm_id');
         $inactiveId = (int) DB::table('members')->insertGetId([
             'first_name' => 'Inactive',
             'last_name' => 'Member',
-            'rank_id' => 1,
-            'ara' => true,
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => true,
             'active' => false,
+            'balance' => 0,
+        ], 'm_id');
+        $exemptId = (int) DB::table('members')->insertGetId([
+            'first_name' => 'Exempt',
+            'last_name' => 'Member',
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => false,
+            'active' => true,
             'balance' => 0,
         ], 'm_id');
 
@@ -119,8 +167,10 @@ class ClubAppTest extends TestCase
 
         $this->assertEquals(5, (float) DB::table('members')->where('m_id', $activeId)->value('balance'));
         $this->assertEquals(0, (float) DB::table('members')->where('m_id', $inactiveId)->value('balance'));
+        $this->assertEquals(0, (float) DB::table('members')->where('m_id', $exemptId)->value('balance'));
         $this->assertDatabaseHas('journal', ['event_type' => 600, 'member_id' => $activeId]);
         $this->assertDatabaseMissing('journal', ['event_type' => 600, 'member_id' => $inactiveId]);
+        $this->assertDatabaseMissing('journal', ['event_type' => 600, 'member_id' => $exemptId]);
     }
 
     public function test_stock_receipt_writeoff_and_count_are_journaled(): void
@@ -152,9 +202,10 @@ class ClubAppTest extends TestCase
 
         $this->assertSame(4, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
         $this->assertDatabaseHas('restock', ['prod_id' => $productId, 'qty' => 5]);
-        $this->assertDatabaseHas('journal', ['event_type' => 402, 'product_id' => $productId]);
-        $this->assertDatabaseHas('journal', ['event_type' => 401, 'product_id' => $productId]);
-        $this->assertDatabaseHas('journal', ['event_type' => 404, 'product_id' => $productId]);
+        $this->assertDatabaseHas('restock', ['prod_id' => $productId, 'qty' => 5, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 402, 'product_id' => $productId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 401, 'product_id' => $productId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 404, 'product_id' => $productId, 'user_id' => $this->actor->id]);
     }
 
     public function test_category_can_be_created_and_renamed(): void
@@ -183,8 +234,8 @@ class ClubAppTest extends TestCase
         $memberId = (int) DB::table('members')->insertGetId([
             'first_name' => 'Avery',
             'last_name' => 'Example',
-            'rank_id' => 1,
-            'ara' => true,
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => true,
             'active' => true,
             'balance' => 0,
         ], 'm_id');
@@ -234,6 +285,6 @@ class ClubAppTest extends TestCase
 
         $this->assertEquals(3.5, (float) DB::table('settings')->where('title', 'shout')->value('value'));
         $this->assertSame(0, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
-        $this->assertDatabaseHas('journal', ['event_type' => 502, 'product_id' => $productId]);
+        $this->assertDatabaseHas('journal', ['event_type' => 502, 'product_id' => $productId, 'user_id' => $this->actor->id]);
     }
 }

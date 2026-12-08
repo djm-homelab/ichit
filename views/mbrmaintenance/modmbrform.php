@@ -13,7 +13,7 @@
         <input type="text" name="first_name" value="<?=$member->first_name?>">
     </p>
     <p>
-        ARA:
+        Pays subscriptions:
         <input type="checkbox" name="ara" <?=$araChecked?>>
     </p>
     <p>

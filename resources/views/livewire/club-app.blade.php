@@ -2,23 +2,34 @@
     <header class="topbar">
         <a class="brand" href="{{ route('home') }}">
             <span class="brand-mark">i</span>
-            <span><strong>ichit</strong><small>{{ $unitName }} · club ledger</small></span>
+            <span><strong>Social</strong><small>{{ $unitName }} ledger</small></span>
         </a>
         <div class="topbar-right">
             <span class="live-indicator">LIVE LEDGER</span>
+            <span class="user-greeting">{{ auth()->user()->first_name }} {{ auth()->user()->last_name }}</span>
             <span class="today">{{ now()->format('D, j M Y') }}</span>
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button class="logout-button" type="submit">Sign out</button>
+            </form>
         </div>
     </header>
 
     <div class="workspace">
         <aside class="sidebar">
             <p class="nav-label">WORKSPACE</p>
-            @foreach (['overview' => 'Overview', 'sales' => 'Sales', 'members' => 'Members', 'stock' => 'Inventory', 'reports' => 'Reports', 'settings' => 'Settings'] as $key => $label)
+            @foreach (['overview' => 'Overview', 'sales' => 'Sales', 'members' => 'Members', 'stock' => 'Inventory', 'reports' => 'Reports'] as $key => $label)
                 <button class="nav-link {{ $section === $key ? 'selected' : '' }}" wire:click="selectSection('{{ $key }}')">
                     <span class="nav-dot"></span>{{ $label }}
                     @if ($key === 'sales') <span class="nav-shortcut">POS</span> @endif
                 </button>
             @endforeach
+            <button class="nav-link {{ $section === 'profile' ? 'selected' : '' }}" wire:click="selectSection('profile')"><span class="nav-dot"></span>My account</button>
+            @if (auth()->user()->is_admin)
+                <p class="nav-label nav-label-spaced">ADMINISTRATION</p>
+                <a class="nav-link {{ request()->routeIs('admin.users') ? 'selected' : '' }}" href="{{ route('admin.users') }}"><span class="nav-dot"></span>Users & members</a>
+                <button class="nav-link {{ $section === 'settings' ? 'selected' : '' }}" wire:click="selectSection('settings')"><span class="nav-dot"></span>Club settings</button>
+            @endif
             <div class="sidebar-bottom">
                 <span class="status-pip"></span>
                 <span>MySQL connected</span>
@@ -46,9 +57,9 @@
                     <section class="panel">
                         <div class="panel-heading"><div><p class="eyebrow">LATEST ACTIVITY</p><h2>Journal</h2></div><button class="text-button" wire:click="selectSection('reports')">View reports →</button></div>
                         @forelse ($journal->take(8) as $entry)
-                            <div class="activity-row">
+                            <div class="activity-row" wire:key="journal-{{ $entry->event_id }}">
                                 <span class="activity-icon">{{ str_pad((string) $entry->event_type, 3, '0', STR_PAD_LEFT) }}</span>
-                                <div class="activity-text"><strong>{{ $entry->event_description ?? 'Ledger entry' }}</strong><small>{{ trim(($entry->first_name ?? '').' '.($entry->last_name ?? '')) ?: ($entry->product_name ?? $entry->comment) }}</small></div>
+                                <div class="activity-text"><strong>{{ $entry->event_description ?? 'Ledger entry' }}</strong><small>{{ trim(($entry->first_name ?? '').' '.($entry->last_name ?? '')) ?: ($entry->product_name ?? $entry->comment) }} · {{ $entry->actor_username ?? 'Legacy entry' }}</small></div>
                                 <time>{{ \Illuminate\Support\Carbon::parse($entry->timestamp)->format('g:i a') }}</time>
                             </div>
                         @empty
@@ -78,7 +89,7 @@
                             <select wire:model="memberId">
                                 <option value="">Select a member</option>
                                 @foreach ($activeMembers as $member)
-                                    <option value="{{ $member->m_id }}">{{ $member->rank_abbrev }} {{ $member->first_name }} {{ $member->last_name }} · ${{ number_format((float) $member->balance, 2) }}</option>
+                                    <option value="{{ $member->m_id }}">{{ $member->title_name }} {{ $member->first_name }} {{ $member->last_name }} · ${{ number_format((float) $member->balance, 2) }}</option>
                                 @endforeach
                             </select>
                             @error('memberId') <small class="field-error">{{ $message }}</small> @enderror
@@ -125,8 +136,8 @@
                         <form wire:submit="saveMember" class="stack-form">
                             <label class="field">First name<input type="text" maxlength="32" wire:model="firstName">@error('firstName') <small class="field-error">{{ $message }}</small> @enderror</label>
                             <label class="field">Last name<input type="text" maxlength="32" wire:model="lastName">@error('lastName') <small class="field-error">{{ $message }}</small> @enderror</label>
-                            <label class="field">Rank<select wire:model="rankId"><option value="">Select rank</option>@foreach ($ranks as $rank)<option value="{{ $rank->rank_id }}">{{ $rank->rank_abbrev }} · {{ $rank->rank_full }}</option>@endforeach</select>@error('rankId') <small class="field-error">{{ $message }}</small> @enderror</label>
-                            <div class="check-row"><label><input type="checkbox" wire:model="ara"> ARA member</label><label><input type="checkbox" wire:model="active"> Active</label></div>
+                            <label class="field">Title<select wire:model="titleId"><option value="">Select title</option>@foreach ($titles as $title)<option value="{{ $title->title_id }}">{{ $title->title_name }}</option>@endforeach</select>@error('titleId') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <div class="check-row"><label><input type="checkbox" wire:model="paysSubs"> Pays subscriptions</label><label><input type="checkbox" wire:model="active"> Active</label></div>
                             <div class="form-actions"><button class="button button-primary">{{ $editingMemberId ? 'Save changes' : 'Create member' }}</button>@if ($editingMemberId)<button type="button" class="button button-quiet" wire:click="resetMemberForm">Cancel</button>@endif</div>
                         </form>
                     </section>
@@ -134,7 +145,7 @@
                         <div class="panel-heading"><div><p class="eyebrow">DIRECTORY</p><h2>{{ $members->count() }} members</h2></div><input class="search-input" type="search" placeholder="Find a member…" wire:model.live.debounce.300ms="search"></div>
                         <div class="table-wrap"><table><thead><tr><th>Name</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody>
                             @forelse ($members as $member)
-                                <tr><td><strong>{{ $member->rank_abbrev }} {{ $member->last_name }}, {{ $member->first_name }}</strong><small>{{ $member->ara ? 'ARA' : 'Non-ARA' }}</small></td><td class="{{ (float) $member->balance > 100 ? 'amount-warn' : '' }}">${{ number_format((float) $member->balance, 2) }}</td><td><span class="pill {{ $member->active ? 'pill-green' : 'pill-muted' }}">{{ $member->active ? 'Active' : 'Inactive' }}</span></td><td class="table-actions"><button class="text-button" wire:click="editMember({{ $member->m_id }})">Edit</button><button class="text-button" wire:click="toggleMember({{ $member->m_id }})">{{ $member->active ? 'Deactivate' : 'Activate' }}</button></td></tr>
+                                <tr><td><strong>{{ $member->title_name }} {{ $member->last_name }}, {{ $member->first_name }}</strong><small>{{ $member->pays_subs ? 'Pays subscriptions' : 'Does not pay subscriptions' }}</small></td><td class="{{ (float) $member->balance > 100 ? 'amount-warn' : '' }}">${{ number_format((float) $member->balance, 2) }}</td><td><span class="pill {{ $member->active ? 'pill-green' : 'pill-muted' }}">{{ $member->active ? 'Active' : 'Inactive' }}</span></td><td class="table-actions"><button class="text-button" wire:click="editMember({{ $member->m_id }})">Edit</button><button class="text-button" wire:click="toggleMember({{ $member->m_id }})">{{ $member->active ? 'Deactivate' : 'Activate' }}</button></td></tr>
                             @empty<tr><td colspan="4" class="empty-state">No members found.</td></tr>@endforelse
                         </tbody></table></div>
                     </section>
@@ -228,16 +239,39 @@
                     </tbody></table></div>
                 </section>
             @elseif ($section === 'reports')
-                <div class="page-heading"><div><p class="eyebrow">LEDGER & ACCOUNT REPORTS</p><h1>Reports</h1><p class="muted">Member balances, inventory and the journal of activity.</p></div><div class="header-actions"><button class="button button-secondary" onclick="window.print()">Print reports</button><button class="button button-secondary" wire:click="addSubscriptions" wire:confirm="Add the configured fortnightly subscription to every active member?">Post subscriptions</button><button class="button button-primary" wire:click="generateBills" wire:confirm="Record a bill cycle and snapshot all current member balances?">Record bill cycle</button></div></div>
+                <div class="page-heading"><div><p class="eyebrow">LEDGER & ACCOUNT REPORTS</p><h1>Reports</h1><p class="muted">Member balances, inventory and the journal of activity.</p></div><div class="header-actions"><button class="button button-secondary" onclick="window.print()">Print reports</button>@if (auth()->user()->is_admin)<button class="button button-secondary" wire:click="addSubscriptions" wire:confirm="Add the configured fortnightly subscription to active members marked Pays subscriptions?">Post subscriptions</button><button class="button button-primary" wire:click="generateBills" wire:confirm="Record a bill cycle and snapshot all current member balances?">Record bill cycle</button>@endif</div></div>
                 <section class="panel table-panel">
                     <div class="panel-heading"><div><p class="eyebrow">MEMBER ACCOUNTS</p><h2>Outstanding balances</h2></div><span class="muted">{{ $lastBill ? 'Last bill: '.\Illuminate\Support\Carbon::parse($lastBill)->format('j M Y, g:i a') : 'No bill cycle yet' }}</span></div>
                     <div class="table-wrap"><table><thead><tr><th>Member</th><th>Status</th><th class="align-right">Balance due</th></tr></thead><tbody>
-                        @forelse ($balances as $member)<tr><td><strong>{{ $member->rank_abbrev }} {{ $member->last_name }}, {{ $member->first_name }}</strong></td><td><span class="pill {{ $member->active ? 'pill-green' : 'pill-muted' }}">{{ $member->active ? 'Active' : 'Inactive' }}</span></td><td class="align-right {{ (float) $member->balance > 100 ? 'amount-warn' : '' }}">${{ number_format((float) $member->balance, 2) }}</td></tr>@empty<tr><td colspan="3" class="empty-state">No members to report.</td></tr>@endforelse
+                        @forelse ($balances as $member)<tr><td><strong>{{ $member->title_name }} {{ $member->last_name }}, {{ $member->first_name }}</strong></td><td><span class="pill {{ $member->active ? 'pill-green' : 'pill-muted' }}">{{ $member->active ? 'Active' : 'Inactive' }}</span></td><td class="align-right {{ (float) $member->balance > 100 ? 'amount-warn' : '' }}">${{ number_format((float) $member->balance, 2) }}</td></tr>@empty<tr><td colspan="3" class="empty-state">No members to report.</td></tr>@endforelse
                     </tbody></table></div>
                 </section>
                 <div class="report-grid">
                     <section class="panel table-panel"><div class="panel-heading"><div><p class="eyebrow">INVENTORY</p><h2>Stock levels</h2></div></div><div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="align-right">On hand</th></tr></thead><tbody>@forelse ($stockLevels as $product)<tr><td>{{ $product->name }}</td><td>{{ $product->cat_name }}</td><td class="align-right {{ $product->stock <= 3 ? 'amount-warn' : '' }}">{{ $product->stocktaken ? $product->stock : 'Not tracked' }}</td></tr>@empty<tr><td colspan="3" class="empty-state">No products to report.</td></tr>@endforelse</tbody></table></div></section>
-                    <section class="panel table-panel"><div class="panel-heading"><div><p class="eyebrow">AUDIT TRAIL</p><h2>Recent journal entries</h2></div></div><div class="table-wrap"><table><thead><tr><th>When</th><th>Event</th><th>Details</th></tr></thead><tbody>@forelse ($journal as $entry)<tr><td>{{ \Illuminate\Support\Carbon::parse($entry->timestamp)->format('j M, g:i a') }}</td><td>{{ $entry->event_description ?? 'Ledger entry' }}</td><td>{{ $entry->comment ?: trim(($entry->first_name ?? '').' '.($entry->last_name ?? '').' '.($entry->product_name ?? '')) }}</td></tr>@empty<tr><td colspan="3" class="empty-state">No journal entries yet.</td></tr>@endforelse</tbody></table></div></section>
+                    <section class="panel table-panel"><div class="panel-heading"><div><p class="eyebrow">AUDIT TRAIL</p><h2>Recent journal entries</h2></div></div><div class="table-wrap"><table><thead><tr><th>When</th><th>User</th><th>Event</th><th>Details</th></tr></thead><tbody>@forelse ($journal as $entry)<tr><td>{{ \Illuminate\Support\Carbon::parse($entry->timestamp)->format('j M, g:i a') }}</td><td>{{ $entry->actor_username ?? 'Legacy' }}</td><td>{{ $entry->event_description ?? 'Ledger entry' }}</td><td>{{ $entry->comment ?: trim(($entry->first_name ?? '').' '.($entry->last_name ?? '').' '.($entry->product_name ?? '')) }}</td></tr>@empty<tr><td colspan="4" class="empty-state">No journal entries yet.</td></tr>@endforelse</tbody></table></div></section>
+                </div>
+            @elseif ($section === 'profile')
+                <div class="page-heading"><div><p class="eyebrow">YOUR ACCOUNT</p><h1>My account</h1><p class="muted">Update your contact details and sign-in credentials.</p></div></div>
+                <div class="content-columns account-columns">
+                    <section class="panel form-panel">
+                        <div class="panel-heading"><div><p class="eyebrow">PROFILE</p><h2>Personal details</h2></div></div>
+                        <form wire:submit="saveProfile" class="stack-form">
+                            <label class="field">First name<input type="text" maxlength="255" wire:model="profileFirstName" autocomplete="given-name">@error('profileFirstName') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <label class="field">Last name<input type="text" maxlength="255" wire:model="profileLastName" autocomplete="family-name">@error('profileLastName') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <label class="field">Email address<input type="email" maxlength="255" wire:model="profileEmail" autocomplete="email">@error('profileEmail') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <label class="field">Username<input type="text" maxlength="32" wire:model="profileUsername" autocomplete="username">@error('profileUsername') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <button class="button button-primary">Save details</button>
+                        </form>
+                    </section>
+                    <section class="panel form-panel">
+                        <div class="panel-heading"><div><p class="eyebrow">SECURITY</p><h2>Change password</h2></div></div>
+                        <form wire:submit="changePassword" class="stack-form">
+                            <label class="field">Current password<input type="password" wire:model="currentPassword" autocomplete="current-password">@error('currentPassword') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <label class="field">New password<input type="password" wire:model="newPassword" minlength="12" autocomplete="new-password"><small class="field-hint">Use at least 12 characters.</small>@error('newPassword') <small class="field-error">{{ $message }}</small> @enderror</label>
+                            <label class="field">Confirm new password<input type="password" wire:model="newPasswordConfirmation" minlength="12" autocomplete="new-password"></label>
+                            <button class="button button-primary">Change password</button>
+                        </form>
+                    </section>
                 </div>
             @else
                 <div class="page-heading"><div><p class="eyebrow">CLUB CONFIGURATION</p><h1>Settings</h1><p class="muted">Configure the club name and balance warning levels.</p></div></div>
@@ -258,9 +292,9 @@
                         <div class="settings-actions"><button class="button button-primary">Save settings</button></div>
                     </form>
                 </section>
-                <section class="panel notice-panel"><strong>Data and access</strong><p>iChit connects directly to the configured MySQL database. Keep this application behind your trusted network; user sign-in is not enabled in the legacy system.</p></section>
+                <section class="panel notice-panel"><strong>Data and access</strong><p>iChit connects directly to the configured MySQL database. Only administrators can change club-wide settings or manage user accounts.</p></section>
             @endif
-            <footer class="footer"><span>iChit · club ledger</span><span>Transactions are recorded in the journal</span></footer>
+            <footer class="footer"><span>iChit · club ledger</span><span></span></footer>
         </main>
     </div>
 </div>

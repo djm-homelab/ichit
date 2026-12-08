@@ -2,35 +2,17 @@
 
 namespace Database\Seeders;
 
+use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $ranks = [
-            ['OTH', 'Other'],
-            ['MUSN', 'Musician'],
-            ['LCPL', 'Lance-Corporal'],
-            ['CPL', 'Corporal'],
-            ['SGT', 'Sergeant'],
-            ['WO2', 'Warrant Officer Class 2'],
-            ['WO1', 'Warrant Officer Class 1'],
-            ['LT', 'Lieutenant'],
-            ['CAPT', 'Captain'],
-            ['MAJ', 'Major'],
-            ['LTCOL', 'Lieutenant Colonel'],
-            ['COL', 'Colonel'],
-            ['BRIG', 'Brigadier'],
-        ];
-
-        foreach ($ranks as $rankId => [$abbreviation, $fullName]) {
-            DB::table('rank')->insertOrIgnore([
-                'rank_id' => $rankId + 1,
-                'rank_abbrev' => $abbreviation,
-                'rank_full' => $fullName,
-            ]);
+        foreach (['Mr', 'Mrs', 'Miss', 'Mx', 'Other'] as $title) {
+            DB::table('titles')->insertOrIgnore(['title_name' => $title]);
         }
 
         $events = [
@@ -68,6 +50,22 @@ class DatabaseSeeder extends Seeder
 
         if (DB::table('unit_name')->doesntExist()) {
             DB::table('unit_name')->insert(['name' => 'Social Club']);
+        }
+
+        $admin = User::firstOrCreate(
+            ['username' => strtolower(env('ICHIT_ADMIN_USERNAME', 'admin'))],
+            [
+                'name' => env('ICHIT_ADMIN_FIRST_NAME', 'System').' '.env('ICHIT_ADMIN_LAST_NAME', 'Administrator'),
+                'first_name' => env('ICHIT_ADMIN_FIRST_NAME', 'System'),
+                'last_name' => env('ICHIT_ADMIN_LAST_NAME', 'Administrator'),
+                'email' => env('ICHIT_ADMIN_EMAIL', 'admin@ichit.local'),
+                'password' => Hash::make(env('ICHIT_ADMIN_PASSWORD', 'ChangeMe123!')),
+                'is_admin' => true,
+            ],
+        );
+
+        if (! $admin->is_admin) {
+            $admin->forceFill(['is_admin' => true])->save();
         }
     }
 }
