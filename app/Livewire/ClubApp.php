@@ -690,7 +690,7 @@ class ClubApp extends Component
 
     private function nextTimestamp(string $table, array $where): Carbon
     {
-        $databaseNow = DB::selectOne('SELECT CURRENT_TIMESTAMP AS current_time')->current_time;
+        $databaseNow = DB::selectOne('SELECT CURRENT_TIMESTAMP AS database_now')->database_now;
         $timestamp = Carbon::parse($databaseNow);
         $latest = DB::table($table)->where($where)->max('dtg');
 
