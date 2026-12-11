@@ -14,7 +14,7 @@ PHP `pdo_mysql` extension.
 2. Create `.env` from `.env.example` only if you do not already have a local
    `.env`; configure `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, and
    `DB_PASSWORD`. The database must already exist.
-3. Generate an application key with `php artisan key:generate`.
+    3. Generate an application key with `php artisan key:generate`.
 4. Run `php artisan migrate --seed`.
 5. Point the web server document root at the repository's `public/` directory.
    For local development, run `composer dev`.

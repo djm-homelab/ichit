@@ -119,7 +119,6 @@ class UserManagementTest extends TestCase
         $this->actingAs($user);
 
         Livewire::test(ClubApp::class)
-            ->call('selectSection', 'profile')
             ->set('profileFirstName', 'Jordan Lee')
             ->set('profileEmail', 'jordan.lee@example.com')
             ->set('profileUsername', 'jordan_lee')

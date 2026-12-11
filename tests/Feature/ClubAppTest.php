@@ -30,6 +30,24 @@ class ClubAppTest extends TestCase
         $this->get('/')->assertOk()->assertSee('Overview')->assertSee('MySQL connected');
     }
 
+    public function test_workspace_pages_have_dedicated_authenticated_routes(): void
+    {
+        $this->get('/sales')->assertOk()->assertSee('Make a sale');
+        $this->get('/members')->assertOk()->assertSee('Manage membership details');
+        $this->get('/inventory')->assertOk()->assertSee('Manage products');
+        $this->get('/reports')->assertOk()->assertSee('Outstanding balances');
+        $this->get('/account')->assertOk()->assertSee('Change password');
+        $this->get('/settings')->assertForbidden();
+    }
+
+    public function test_administrators_can_open_the_club_settings_route(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get('/settings')
+            ->assertOk()
+            ->assertSee('CLUB CONFIGURATION');
+    }
+
     public function test_member_titles_are_seeded_and_saved(): void
     {
         $this->assertSame(
