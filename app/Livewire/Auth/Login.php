@@ -42,7 +42,7 @@ class Login extends Component
         RateLimiter::clear($key);
         session()->regenerate();
 
-        return redirect()->intended(route('home'));
+        return redirect()->route(auth()->user()->is_admin ? 'home' : 'sales');
     }
 
     public function render()

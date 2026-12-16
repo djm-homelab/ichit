@@ -10,6 +10,11 @@ trait SalesActions
 {
     public function sell(int $productId): void
     {
+        if (! auth()->user()->is_admin) {
+            $this->saleMode = 'member';
+            $this->memberId = auth()->id();
+        }
+
         $this->validate([
             'saleMode' => ['required', Rule::in(['member', 'cash', 'shout'])],
             'memberId' => ['required_if:saleMode,member', 'nullable', 'integer', 'exists:members,m_id'],
@@ -53,7 +58,7 @@ trait SalesActions
                         'prod_id' => $product->prod_id,
                         'm_id' => $member->m_id,
                     ]),
-                    'user_id' => auth()->id(),
+                    'actor_member_id' => auth()->id(),
                 ]);
                 $this->journal(400, (int) $member->m_id, (int) $product->prod_id, 'Member purchase');
             } elseif ($this->saleMode === 'shout') {
@@ -84,6 +89,10 @@ trait SalesActions
 
     public function addMoneyToShout(): void
     {
+        if (! auth()->user()->is_admin) {
+            $this->memberId = auth()->id();
+        }
+
         $this->validate([
             'memberId' => ['required', 'integer', 'exists:members,m_id'],
             'shoutAmount' => ['required', 'numeric', 'gt:0', 'max:999.99'],

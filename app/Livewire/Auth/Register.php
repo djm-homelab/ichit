@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Auth;
 
-use App\Models\User;
+use App\Models\Member;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
@@ -26,24 +26,27 @@ class Register extends Component
         $validated = $this->validate([
             'firstName' => ['required', 'string', 'max:255'],
             'lastName' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
-            'username' => ['required', 'string', 'lowercase', 'alpha_dash', 'min:3', 'max:32', 'unique:users,username'],
+            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:members,email'],
+            'username' => ['required', 'string', 'lowercase', 'alpha_dash', 'min:3', 'max:32', 'unique:members,username'],
             'password' => ['required', 'string', 'min:12', 'confirmed:passwordConfirmation'],
         ]);
 
-        $user = DB::transaction(fn () => User::create([
-            'name' => $validated['firstName'].' '.$validated['lastName'],
+        $member = DB::transaction(fn () => Member::create([
             'first_name' => $validated['firstName'],
             'last_name' => $validated['lastName'],
+            'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+            'pays_subs' => true,
+            'active' => true,
+            'balance' => 0,
             'email' => $validated['email'],
             'username' => $validated['username'],
             'password' => $validated['password'],
         ]));
 
-        Auth::login($user);
+        Auth::login($member);
         session()->regenerate();
 
-        return redirect()->route('home');
+        return redirect()->route('sales');
     }
 
     public function render()

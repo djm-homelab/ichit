@@ -14,7 +14,7 @@ trait LedgerActions
             'member_id' => $memberId,
             'product_id' => $productId,
             'comment' => $comment,
-            'user_id' => auth()->id(),
+            'actor_member_id' => auth()->id(),
         ]);
     }
 

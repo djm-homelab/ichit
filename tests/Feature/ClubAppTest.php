@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\ClubApp;
-use App\Models\User;
+use App\Models\Member;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -14,14 +14,14 @@ class ClubAppTest extends TestCase
 {
     use RefreshDatabase;
 
-    private User $actor;
+    private Member $actor;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->seed();
-        $this->actor = User::factory()->create();
+        $this->actor = Member::factory()->admin()->create();
         $this->actingAs($this->actor);
     }
 
@@ -37,15 +37,22 @@ class ClubAppTest extends TestCase
         $this->get('/inventory')->assertOk()->assertSee('Manage products');
         $this->get('/reports')->assertOk()->assertSee('Outstanding balances');
         $this->get('/account')->assertOk()->assertSee('Change password');
-        $this->get('/settings')->assertForbidden();
+        $this->get('/settings')->assertOk();
     }
 
-    public function test_administrators_can_open_the_club_settings_route(): void
+    public function test_regular_members_are_restricted_to_sales_and_their_own_account(): void
     {
-        $this->actingAs(User::factory()->create(['is_admin' => true]))
-            ->get('/settings')
-            ->assertOk()
-            ->assertSee('CLUB CONFIGURATION');
+        $member = Member::factory()->create();
+        $this->actingAs($member);
+
+        $this->get('/sales')->assertOk()->assertSee('Make a sale');
+        $this->get('/account')->assertOk()->assertSee('Your purchases');
+        $this->get('/')->assertForbidden();
+        $this->get('/members')->assertForbidden();
+        $this->get('/inventory')->assertForbidden();
+        $this->get('/reports')->assertForbidden();
+        $this->get('/settings')->assertForbidden();
+        $this->get('/admin/members')->assertForbidden();
     }
 
     public function test_member_titles_are_seeded_and_saved(): void
@@ -63,6 +70,10 @@ class ClubAppTest extends TestCase
         Livewire::test(ClubApp::class)
             ->set('firstName', 'Jamie')
             ->set('lastName', 'Example')
+            ->set('memberEmail', 'jamie@example.com')
+            ->set('memberUsername', 'jamie_example')
+            ->set('memberPassword', 'Jamie-Test-Password!')
+            ->set('memberPasswordConfirmation', 'Jamie-Test-Password!')
             ->set('titleId', $missTitleId)
             ->set('paysSubs', false)
             ->call('saveMember')
@@ -119,8 +130,8 @@ class ClubAppTest extends TestCase
         $this->assertEquals(9, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
         $this->assertSame(1, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
         $this->assertSame(2, DB::table('purchase')->where('m_id', $memberId)->where('prod_id', $productId)->count());
-        $this->assertDatabaseHas('purchase', ['m_id' => $memberId, 'prod_id' => $productId, 'user_id' => $this->actor->id]);
-        $this->assertDatabaseHas('journal', ['event_type' => 400, 'member_id' => $memberId, 'product_id' => $productId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('purchase', ['m_id' => $memberId, 'prod_id' => $productId, 'actor_member_id' => $this->actor->m_id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 400, 'member_id' => $memberId, 'product_id' => $productId, 'actor_member_id' => $this->actor->m_id]);
     }
 
     public function test_payment_and_manual_charge_update_the_member_ledger(): void
@@ -145,14 +156,14 @@ class ClubAppTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertEquals(8.75, (float) DB::table('members')->where('m_id', $memberId)->value('balance'));
-        $this->assertDatabaseHas('payment', ['m_id' => $memberId, 'amount' => 3.25, 'method' => 'EFT', 'user_id' => $this->actor->id]);
-        $this->assertDatabaseHas('journal', ['event_type' => 500, 'member_id' => $memberId, 'user_id' => $this->actor->id]);
-        $this->assertDatabaseHas('journal', ['event_type' => 601, 'member_id' => $memberId, 'comment' => 'Club supplies', 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('payment', ['m_id' => $memberId, 'amount' => 3.25, 'method' => 'EFT', 'actor_member_id' => $this->actor->m_id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 500, 'member_id' => $memberId, 'actor_member_id' => $this->actor->m_id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 601, 'member_id' => $memberId, 'comment' => 'Club supplies', 'actor_member_id' => $this->actor->m_id]);
     }
 
     public function test_subscription_is_added_only_to_active_members_who_pay_subscriptions(): void
     {
-        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->actingAs(Member::factory()->admin()->create());
 
         $activeId = (int) DB::table('members')->insertGetId([
             'first_name' => 'Active',
@@ -220,10 +231,10 @@ class ClubAppTest extends TestCase
 
         $this->assertSame(4, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
         $this->assertDatabaseHas('restock', ['prod_id' => $productId, 'qty' => 5]);
-        $this->assertDatabaseHas('restock', ['prod_id' => $productId, 'qty' => 5, 'user_id' => $this->actor->id]);
-        $this->assertDatabaseHas('journal', ['event_type' => 402, 'product_id' => $productId, 'user_id' => $this->actor->id]);
-        $this->assertDatabaseHas('journal', ['event_type' => 401, 'product_id' => $productId, 'user_id' => $this->actor->id]);
-        $this->assertDatabaseHas('journal', ['event_type' => 404, 'product_id' => $productId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('restock', ['prod_id' => $productId, 'qty' => 5, 'actor_member_id' => $this->actor->m_id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 402, 'product_id' => $productId, 'actor_member_id' => $this->actor->m_id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 401, 'product_id' => $productId, 'actor_member_id' => $this->actor->m_id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 404, 'product_id' => $productId, 'actor_member_id' => $this->actor->m_id]);
     }
 
     public function test_category_can_be_created_and_renamed(): void
@@ -303,6 +314,6 @@ class ClubAppTest extends TestCase
 
         $this->assertEquals(3.5, (float) DB::table('settings')->where('title', 'shout')->value('value'));
         $this->assertSame(0, (int) DB::table('item')->where('prod_id', $productId)->value('stock'));
-        $this->assertDatabaseHas('journal', ['event_type' => 502, 'product_id' => $productId, 'user_id' => $this->actor->id]);
+        $this->assertDatabaseHas('journal', ['event_type' => 502, 'product_id' => $productId, 'actor_member_id' => $this->actor->m_id]);
     }
 }

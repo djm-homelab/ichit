@@ -2,10 +2,9 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
+use App\Models\Member;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
@@ -52,14 +51,17 @@ class DatabaseSeeder extends Seeder
             DB::table('unit_name')->insert(['name' => 'Social Club']);
         }
 
-        $admin = User::firstOrCreate(
+        $admin = Member::firstOrCreate(
             ['username' => strtolower(env('ICHIT_ADMIN_USERNAME', 'admin'))],
             [
-                'name' => env('ICHIT_ADMIN_FIRST_NAME', 'System').' '.env('ICHIT_ADMIN_LAST_NAME', 'Administrator'),
                 'first_name' => env('ICHIT_ADMIN_FIRST_NAME', 'System'),
                 'last_name' => env('ICHIT_ADMIN_LAST_NAME', 'Administrator'),
+                'title_id' => DB::table('titles')->where('title_name', 'Other')->value('title_id'),
+                'pays_subs' => false,
+                'active' => true,
+                'balance' => 0,
                 'email' => env('ICHIT_ADMIN_EMAIL', 'admin@ichit.local'),
-                'password' => Hash::make(env('ICHIT_ADMIN_PASSWORD', 'ChangeMe123!')),
+                'password' => env('ICHIT_ADMIN_PASSWORD', 'ChangeMe123!'),
                 'is_admin' => true,
             ],
         );

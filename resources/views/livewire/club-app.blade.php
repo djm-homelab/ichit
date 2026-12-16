@@ -1,3 +1,3 @@
 <div>
-    @include('livewire.pages.'.$section)
+    @include ('livewire.pages.'.$section)
 </div>

@@ -34,6 +34,14 @@ class ClubApp extends Component
 
     public string $lastName = '';
 
+    public string $memberEmail = '';
+
+    public string $memberUsername = '';
+
+    public string $memberPassword = '';
+
+    public string $memberPasswordConfirmation = '';
+
     public ?int $titleId = null;
 
     public bool $paysSubs = true;
@@ -101,11 +109,16 @@ class ClubApp extends Component
     public function mount(string $section = 'overview'): void
     {
         abort_unless(in_array($section, ['overview', 'sales', 'members', 'stock', 'reports', 'settings', 'profile'], true), 404);
-        if ($section === 'settings') {
-            abort_unless(auth()->user()->is_admin, 403);
+        if (! auth()->user()->is_admin && $section === 'overview') {
+            $section = 'sales';
         }
+        abort_unless(auth()->user()->is_admin || in_array($section, ['sales', 'profile'], true), 403);
 
         $this->section = $section;
+        $this->memberId = auth()->id();
+        if (! auth()->user()->is_admin) {
+            $this->saleMode = 'member';
+        }
         $this->unitName = (string) (DB::table('unit_name')->value('name') ?? 'Social Club');
         $this->settings = DB::table('settings')->pluck('value', 'title')->all();
         $this->profileFirstName = auth()->user()->first_name;
@@ -132,10 +145,10 @@ class ClubApp extends Component
             ->leftJoin('event_types', 'journal.event_type', '=', 'event_types.event_type')
             ->leftJoin('members', 'journal.member_id', '=', 'members.m_id')
             ->leftJoin('item', 'journal.product_id', '=', 'item.prod_id')
-            ->leftJoin('users', 'journal.user_id', '=', 'users.id')
+            ->leftJoin('members as actors', 'journal.actor_member_id', '=', 'actors.m_id')
             ->orderByDesc('journal.timestamp')
             ->limit(40)
-            ->select('journal.*', 'event_types.event_description', 'members.first_name', 'members.last_name', 'item.name as product_name', 'users.username as actor_username')
+            ->select('journal.*', 'event_types.event_description', 'members.first_name', 'members.last_name', 'item.name as product_name', 'actors.username as actor_username')
             ->get();
         $stats = fn () => [
             'member_count' => DB::table('members')->where('active', true)->count(),
@@ -183,6 +196,28 @@ class ClubApp extends Component
                     ->get(),
                 'stockLevels' => $products()->sortBy('stock')->values(),
                 'lastBill' => DB::table('journal')->where('event_type', 700)->max('timestamp'),
+            ],
+            'profile' => [
+                'memberAccount' => DB::table('members')
+                    ->leftJoin('titles', 'members.title_id', '=', 'titles.title_id')
+                    ->where('members.m_id', auth()->id())
+                    ->select('members.*', 'titles.title_name')
+                    ->firstOrFail(),
+                'purchaseHistory' => DB::table('purchase')
+                    ->join('item', 'purchase.prod_id', '=', 'item.prod_id')
+                    ->where('purchase.m_id', auth()->id())
+                    ->orderByDesc('purchase.dtg')
+                    ->limit(100)
+                    ->select('purchase.dtg', 'item.name as product_name', 'item.price')
+                    ->get(),
+                'accountHistory' => DB::table('journal')
+                    ->leftJoin('event_types', 'journal.event_type', '=', 'event_types.event_type')
+                    ->where('journal.member_id', auth()->id())
+                    ->whereIn('journal.event_type', [500, 600, 601, 700, 701])
+                    ->orderByDesc('journal.timestamp')
+                    ->limit(100)
+                    ->select('journal.timestamp', 'journal.comment', 'event_types.event_description')
+                    ->get(),
             ],
             default => [],
         };

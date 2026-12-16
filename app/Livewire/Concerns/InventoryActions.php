@@ -8,6 +8,7 @@ trait InventoryActions
 {
     public function saveCategory(): void
     {
+        $this->authorizeInventoryManagement();
         $validated = $this->validate([
             'categoryName' => ['required', 'string', 'max:32'],
             'categoryPrice' => ['required', 'numeric', 'min:0', 'max:999.99'],
@@ -36,6 +37,7 @@ trait InventoryActions
 
     public function editCategory(int $categoryId): void
     {
+        $this->authorizeInventoryManagement();
         $category = DB::table('category')->where('cat_id', $categoryId)->firstOrFail();
         $this->editingCategoryId = $categoryId;
         $this->categoryName = $category->cat_name;
@@ -44,12 +46,14 @@ trait InventoryActions
 
     public function resetCategoryForm(): void
     {
+        $this->authorizeInventoryManagement();
         $this->reset(['editingCategoryId', 'categoryName', 'categoryPrice']);
         $this->resetValidation();
     }
 
     public function saveProduct(): void
     {
+        $this->authorizeInventoryManagement();
         $validated = $this->validate([
             'productName' => ['required', 'string', 'max:32'],
             'categoryId' => ['required', 'integer', 'exists:category,cat_id'],
@@ -92,6 +96,7 @@ trait InventoryActions
 
     public function editProduct(int $productId): void
     {
+        $this->authorizeInventoryManagement();
         $product = DB::table('item')->where('prod_id', $productId)->firstOrFail();
         $this->editingProductId = $productId;
         $this->productName = $product->name;
@@ -103,6 +108,7 @@ trait InventoryActions
 
     public function resetProductForm(): void
     {
+        $this->authorizeInventoryManagement();
         $this->reset(['editingProductId', 'productName', 'categoryId', 'productPrice']);
         $this->productActive = true;
         $this->stockTaken = true;
@@ -111,6 +117,7 @@ trait InventoryActions
 
     public function adjustStock(): void
     {
+        $this->authorizeInventoryManagement();
         $validated = $this->validate([
             'stockProductId' => ['required', 'integer', 'exists:item,prod_id'],
             'stockQuantity' => ['required', 'integer', 'gt:0', 'max:99999'],
@@ -125,7 +132,7 @@ trait InventoryActions
                 'price' => $validated['stockCost'],
                 'qty' => $validated['stockQuantity'],
                 'dtg' => $this->nextTimestamp('restock', ['prod_id' => $product->prod_id]),
-                'user_id' => auth()->id(),
+                'actor_member_id' => auth()->id(),
             ]);
             $this->journal(402, null, (int) $product->prod_id, 'Restocked '.$validated['stockQuantity']);
         });
@@ -136,6 +143,7 @@ trait InventoryActions
 
     public function writeOffStock(): void
     {
+        $this->authorizeInventoryManagement();
         $validated = $this->validate([
             'stockProductId' => ['required', 'integer', 'exists:item,prod_id'],
             'writeOffQuantity' => ['required', 'integer', 'gt:0', 'max:99999'],
@@ -161,6 +169,7 @@ trait InventoryActions
 
     public function recordStockCount(): void
     {
+        $this->authorizeInventoryManagement();
         $validated = $this->validate([
             'stockProductId' => ['required', 'integer', 'exists:item,prod_id'],
             'countedStock' => ['required', 'integer', 'min:0', 'max:99999'],
@@ -182,5 +191,10 @@ trait InventoryActions
 
         $this->reset('countedStock');
         session()->flash('notice', 'Stock count recorded.');
+    }
+
+    private function authorizeInventoryManagement(): void
+    {
+        abort_unless(auth()->user()->is_admin, 403);
     }
 }

@@ -14,25 +14,12 @@ trait ProfileActions
         $validated = $this->validate([
             'profileFirstName' => ['required', 'string', 'max:255'],
             'profileLastName' => ['required', 'string', 'max:255'],
-            'profileEmail' => ['required', 'email', 'lowercase', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-            'profileUsername' => ['required', 'lowercase', 'alpha_dash', 'min:3', 'max:32', Rule::unique('users', 'username')->ignore($user->id)],
+            'profileEmail' => ['required', 'email', 'lowercase', 'max:255', Rule::unique('members', 'email')->ignore($user->m_id, 'm_id')],
+            'profileUsername' => ['required', 'lowercase', 'alpha_dash', 'min:3', 'max:32', Rule::unique('members', 'username')->ignore($user->m_id, 'm_id')],
         ]);
-
-        $member = DB::table('members')->where('user_id', $user->id)->first();
-        $duplicateMember = DB::table('members')
-            ->where('first_name', $validated['profileFirstName'])
-            ->where('last_name', $validated['profileLastName'])
-            ->when($member, fn ($query) => $query->where('m_id', '!=', $member->m_id))
-            ->exists();
-        if ($duplicateMember) {
-            $this->addError('profileFirstName', 'A member with this name already exists.');
-
-            return;
-        }
 
         DB::transaction(function () use ($user, $validated): void {
             $user->fill([
-                'name' => $validated['profileFirstName'].' '.$validated['profileLastName'],
                 'first_name' => $validated['profileFirstName'],
                 'last_name' => $validated['profileLastName'],
                 'email' => $validated['profileEmail'],

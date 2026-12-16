@@ -25,16 +25,20 @@
         <div class="workspace">
             <aside class="sidebar">
                 <p class="nav-label">WORKSPACE</p>
-                @foreach (['home' => 'Overview', 'sales' => 'Sales', 'members' => 'Members', 'inventory' => 'Inventory', 'reports' => 'Reports'] as $route => $label)
-                    <a class="nav-link {{ request()->routeIs($route) ? 'selected' : '' }}" href="{{ route($route) }}">
-                        <span class="nav-dot"></span>{{ $label }}
-                        @if ($route === 'sales') <span class="nav-shortcut">POS</span> @endif
-                    </a>
-                @endforeach
-                <a class="nav-link {{ request()->routeIs('profile') ? 'selected' : '' }}" href="{{ route('profile') }}"><span class="nav-dot"></span>My account</a>
+        @if (auth()->user()->is_admin)
+            @foreach (['home' => 'Overview', 'sales' => 'Sales', 'members' => 'Members', 'inventory' => 'Inventory', 'reports' => 'Reports'] as $route => $label)
+                <a class="nav-link {{ request()->routeIs($route) ? 'selected' : '' }}" href="{{ route($route) }}">
+                    <span class="nav-dot"></span>{{ $label }}
+                    @if ($route === 'sales') <span class="nav-shortcut">POS</span> @endif
+                </a>
+            @endforeach
+        @else
+            <a class="nav-link {{ request()->routeIs('sales') ? 'selected' : '' }}" href="{{ route('sales') }}"><span class="nav-dot"></span>Point of sale</a>
+        @endif
+        <a class="nav-link {{ request()->routeIs('profile') ? 'selected' : '' }}" href="{{ route('profile') }}"><span class="nav-dot"></span>My account & bill</a>
                 @if (auth()->user()->is_admin)
                     <p class="nav-label nav-label-spaced">ADMINISTRATION</p>
-                    <a class="nav-link {{ request()->routeIs('admin.users') ? 'selected' : '' }}" href="{{ route('admin.users') }}"><span class="nav-dot"></span>Users & members</a>
+            <a class="nav-link {{ request()->routeIs('admin.members') ? 'selected' : '' }}" href="{{ route('admin.members') }}"><span class="nav-dot"></span>Members & access</a>
                     <a class="nav-link {{ request()->routeIs('settings') ? 'selected' : '' }}" href="{{ route('settings') }}"><span class="nav-dot"></span>Club settings</a>
                 @endif
                 <div class="sidebar-bottom"><span class="status-pip"></span><span>MySQL connected</span></div>
