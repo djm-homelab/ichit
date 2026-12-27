@@ -8,7 +8,57 @@
         <span>Sale value</span><strong>${{ number_format((float) $stats['stock_value'], 2) }}</strong>
     </div>
 </div>
-<div class="content-columns">
+<section class="panel table-panel" style="margin-bottom: 15px">
+    <div class="panel-heading">
+        <div>
+            <p class="eyebrow">PRODUCT CATALOGUE</p>
+            <h2>{{ $products->count() }} products</h2>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th>Price</th>
+                    <th>On hand</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($products as $product)
+                    <tr>
+                        <td><strong>{{ $product->name }}</strong></td>
+                        <td>{{ $product->cat_name }}</td>
+                        <td>${{ number_format((float) $product->price, 2) }}</td>
+                        <td>{{ $product->stocktaken ? $product->stock : '—' }}</td>
+                        <td>
+                            <span
+                                class="pill {{ $product->active ? 'pill-green' : 'pill-muted' }}"
+                                >{{ $product->active ? 'Active' : 'Inactive' }}</span
+                            >
+                        </td>
+                        <td>
+                            <button class="text-button" wire:click="editProduct({{ $product->prod_id }})">Edit</button>
+                        </td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="6" class="empty-state">No products in the catalogue.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</section>
+<div
+    class="content-columns"
+    @if (! $editingProductId)
+        style="grid-template-columns: minmax(0, 1fr)"
+    @endif
+>
     <section class="panel form-panel">
         <div class="panel-heading">
             <div>
@@ -24,7 +74,7 @@
                 @enderror
             </label>
             <label class="field"
-                >Category<select wire:model="categoryId">
+                >Category<select wire:model.live="categoryId">
                     <option value="">Choose category</option>
                     @foreach ($categories as $category)
                         <option value="{{ $category->cat_id }}">{{ $category->cat_name }}</option>
@@ -85,27 +135,41 @@
             @endforeach
         </div>
     </section>
-    <section class="panel form-panel">
+    @if ($editingProductId)
+        <section class="panel form-panel">
         <div class="panel-heading">
             <div>
-                <p class="eyebrow">STOCK MOVEMENT</p>
-                <h2>Receive stock</h2>
+                <p class="eyebrow">INVENTORY FOR {{ strtoupper($products->firstWhere('prod_id', $editingProductId)?->name ?? 'SELECTED PRODUCT') }}</p>
+                <h2>Manage stock</h2>
             </div>
         </div>
         <form wire:submit="adjustStock" class="stack-form">
-            <label class="field"
-                >Product<select wire:model="stockProductId">
-                    <option value="">Choose product</option>
-                    @foreach ($products as $product)
-                        <option value="{{ $product->prod_id }}">{{ $product->name }}</option>
-                    @endforeach</select
-            ></label>
+            <p class="muted">Receiving stock for {{ $products->firstWhere('prod_id', $editingProductId)?->name }}.</p>
             <div class="two-fields">
-                <label class="field">Quantity<input type="number" min="1" step="1" wire:model="stockQuantity" /></label
-                ><label class="field"
-                    >Unit cost<input type="number" min="0" max="999.99" step="0.01" wire:model="stockCost"
-                /></label>
+                <label class="field">Quantity<input type="number" min="1" step="1" wire:model.live.debounce.300ms="stockQuantity" /></label>
+                <label class="field"
+                    >Cost entered as
+                    <select wire:model.live="stockCostMode">
+                        <option value="unit">Unit cost</option>
+                        <option value="total">Total cost</option>
+                    </select>
+                </label>
             </div>
+            <label class="field"
+                >{{ $stockCostMode === 'total' ? 'Total cost' : 'Unit cost' }}
+                <input
+                    type="number"
+                    min="0"
+                    max="{{ $stockCostMode === 'total' ? '99999999.99' : '999.99' }}"
+                    step="0.01"
+                    wire:model.live.debounce.300ms="stockCost"
+                />
+            </label>
+            @if ($stockCostMode === 'total' && is_numeric($stockCost) && (int) $stockQuantity > 0)
+                <p class="muted">
+                    Calculated unit cost: ${{ number_format(round((float) $stockCost / (int) $stockQuantity, 2), 2) }} (rounded to the nearest cent)
+                </p>
+            @endif
             @error ('stockProductId')
                 <small class="field-error">{{ $message }}</small>
             @enderror
@@ -113,6 +177,9 @@
                 <small class="field-error">{{ $message }}</small>
             @enderror
             @error ('stockCost')
+                <small class="field-error">{{ $message }}</small>
+            @enderror
+            @error ('stockCostMode')
                 <small class="field-error">{{ $message }}</small>
             @enderror
             <button class="button button-primary">Receive stock</button>
@@ -151,50 +218,6 @@
             @enderror
             <button class="button button-secondary">Record stock count</button>
         </form>
-    </section>
+        </section>
+    @endif
 </div>
-<section class="panel table-panel">
-    <div class="panel-heading">
-        <div>
-            <p class="eyebrow">PRODUCT CATALOGUE</p>
-            <h2>{{ $products->count() }} products</h2>
-        </div>
-    </div>
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Product</th>
-                    <th>Category</th>
-                    <th>Price</th>
-                    <th>On hand</th>
-                    <th>Status</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse ($products as $product)
-                    <tr>
-                        <td><strong>{{ $product->name }}</strong></td>
-                        <td>{{ $product->cat_name }}</td>
-                        <td>${{ number_format((float) $product->price, 2) }}</td>
-                        <td>{{ $product->stocktaken ? $product->stock : '—' }}</td>
-                        <td>
-                            <span
-                                class="pill {{ $product->active ? 'pill-green' : 'pill-muted' }}"
-                                >{{ $product->active ? 'Active' : 'Inactive' }}</span
-                            >
-                        </td>
-                        <td>
-                            <button class="text-button" wire:click="editProduct({{ $product->prod_id }})">Edit</button>
-                        </td>
-                    </tr>
-                @empty
-                    <tr>
-                        <td colspan="6" class="empty-state">No products in the catalogue.</td>
-                    </tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-</section>

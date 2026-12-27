@@ -59,8 +59,9 @@ deliberately do not drop application data when rolled back.
   `/sales` for point of sale, and `/account` for a member's own account and
   bill. Administrators also have `/members`, `/inventory`, `/reports`,
   `/settings`, and `/admin/members`.
-- Record member-account, cash, and shout sales, with stock and journal updates
-  committed together.
+- Record member-account and shout sales, and assemble multi-product cash-sale
+  baskets with a running total before committing stock and journal updates
+  together.
 - Maintain members and their titles, products, categories, and member payments.
 - Mark members as eligible to pay subscriptions; subscription posting applies
   only to active members with this option enabled.
@@ -68,7 +69,9 @@ deliberately do not drop application data when rolled back.
   manage their own profile and password.
 - Add member charges and subscriptions; receive stock, write off inventory,
   and reconcile counts.
-- Review account balances, stock levels, and recent journal activity.
+- Generate journal reports filtered by product, acting member, and inclusive
+  date range, alongside balance, stock-level, and product gross-margin reports.
+- Export the currently selected report and filters as a PDF.
 - Configure member/stock thresholds and the shared shout balance.
 - Record bill-cycle balance snapshots in the journal.
 - Print balance, stock, and journal reports from the browser.

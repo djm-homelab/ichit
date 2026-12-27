@@ -6,6 +6,17 @@ use Illuminate\Support\Facades\DB;
 
 trait InventoryActions
 {
+    public function updatedCategoryId(?int $categoryId): void
+    {
+        if ($this->editingProductId !== null || $categoryId === null) {
+            return;
+        }
+
+        $this->productPrice = (string) DB::table('category')
+            ->where('cat_id', $categoryId)
+            ->value('default_price');
+    }
+
     public function saveCategory(): void
     {
         $this->authorizeInventoryManagement();
@@ -57,7 +68,7 @@ trait InventoryActions
         $validated = $this->validate([
             'productName' => ['required', 'string', 'max:32'],
             'categoryId' => ['required', 'integer', 'exists:category,cat_id'],
-            'productPrice' => ['required', 'numeric', 'min:0', 'max:999.99'],
+            'productPrice' => [$this->editingProductId ? 'required' : 'nullable', 'numeric', 'min:0', 'max:999.99'],
             'productActive' => ['boolean'],
             'stockTaken' => ['boolean'],
             'editingProductId' => ['nullable', 'integer', 'exists:item,prod_id'],
@@ -72,10 +83,14 @@ trait InventoryActions
             return;
         }
 
+        $productPrice = filled($validated['productPrice'])
+            ? $validated['productPrice']
+            : DB::table('category')->where('cat_id', $validated['categoryId'])->value('default_price');
+
         $data = [
             'name' => $validated['productName'],
             'category' => $validated['categoryId'],
-            'price' => $validated['productPrice'],
+            'price' => $productPrice,
             'active' => $validated['productActive'],
             'stocktaken' => $validated['stockTaken'],
         ];
@@ -99,6 +114,7 @@ trait InventoryActions
         $this->authorizeInventoryManagement();
         $product = DB::table('item')->where('prod_id', $productId)->firstOrFail();
         $this->editingProductId = $productId;
+        $this->stockProductId = $productId;
         $this->productName = $product->name;
         $this->categoryId = (int) $product->category;
         $this->productPrice = (string) $product->price;
@@ -109,7 +125,7 @@ trait InventoryActions
     public function resetProductForm(): void
     {
         $this->authorizeInventoryManagement();
-        $this->reset(['editingProductId', 'productName', 'categoryId', 'productPrice']);
+        $this->reset(['editingProductId', 'productName', 'categoryId', 'productPrice', 'stockProductId']);
         $this->productActive = true;
         $this->stockTaken = true;
         $this->resetValidation();
@@ -121,20 +137,36 @@ trait InventoryActions
         $validated = $this->validate([
             'stockProductId' => ['required', 'integer', 'exists:item,prod_id'],
             'stockQuantity' => ['required', 'integer', 'gt:0', 'max:99999'],
-            'stockCost' => ['required', 'numeric', 'min:0', 'max:999.99'],
+            'stockCostMode' => ['required', 'in:unit,total'],
+            'stockCost' => [
+                'required',
+                'numeric',
+                'min:0',
+                $this->stockCostMode === 'unit' ? 'max:999.99' : 'max:99999999.99',
+            ],
         ]);
+        $quantity = (int) $validated['stockQuantity'];
+        $unitCost = $validated['stockCostMode'] === 'total'
+            ? round((float) $validated['stockCost'] / $quantity, 2)
+            : round((float) $validated['stockCost'], 2);
 
-        DB::transaction(function () use ($validated): void {
+        if ($unitCost > 999.99) {
+            $this->addError('stockCost', 'The resulting unit cost cannot exceed $999.99.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($validated, $quantity, $unitCost): void {
             $product = DB::table('item')->where('prod_id', $validated['stockProductId'])->lockForUpdate()->firstOrFail();
-            DB::table('item')->where('prod_id', $product->prod_id)->increment('stock', (int) $validated['stockQuantity']);
+            DB::table('item')->where('prod_id', $product->prod_id)->increment('stock', $quantity);
             DB::table('restock')->insert([
                 'prod_id' => $product->prod_id,
-                'price' => $validated['stockCost'],
-                'qty' => $validated['stockQuantity'],
+                'price' => number_format($unitCost, 2, '.', ''),
+                'qty' => $quantity,
                 'dtg' => $this->nextTimestamp('restock', ['prod_id' => $product->prod_id]),
                 'actor_member_id' => auth()->id(),
             ]);
-            $this->journal(402, null, (int) $product->prod_id, 'Restocked '.$validated['stockQuantity']);
+            $this->journal(402, null, (int) $product->prod_id, 'Restocked '.$quantity.' at $'.number_format($unitCost, 2).' per unit');
         });
 
         $this->reset(['stockQuantity', 'stockCost']);

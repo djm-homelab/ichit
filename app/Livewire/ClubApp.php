@@ -6,6 +6,7 @@ use App\Livewire\Concerns\InventoryActions;
 use App\Livewire\Concerns\LedgerActions;
 use App\Livewire\Concerns\MemberActions;
 use App\Livewire\Concerns\ProfileActions;
+use App\Livewire\Concerns\ReportActions;
 use App\Livewire\Concerns\SalesActions;
 use App\Livewire\Concerns\SettingsActions;
 use App\Livewire\Concerns\SubscriptionActions;
@@ -15,7 +16,7 @@ use Livewire\Component;
 
 class ClubApp extends Component
 {
-    use InventoryActions, LedgerActions, MemberActions, ProfileActions, SalesActions, SettingsActions, SubscriptionActions;
+    use InventoryActions, LedgerActions, MemberActions, ProfileActions, ReportActions, SalesActions, SettingsActions, SubscriptionActions;
 
     #[Locked]
     public string $section = 'overview';
@@ -23,6 +24,8 @@ class ClubApp extends Component
     public string $search = '';
 
     public string $saleMode = 'member';
+
+    public array $cashSaleCart = [];
 
     public ?int $memberId = null;
 
@@ -77,6 +80,8 @@ class ClubApp extends Component
     public ?int $stockProductId = null;
 
     public string $stockQuantity = '';
+
+    public string $stockCostMode = 'unit';
 
     public string $stockCost = '';
 
@@ -157,13 +162,20 @@ class ClubApp extends Component
             'stock_value' => DB::table('item')->selectRaw('COALESCE(SUM(stock * price), 0) as value')->value('value'),
             'shout_balance' => DB::table('settings')->where('title', 'shout')->value('value') ?? 0,
         ];
+        $cashSaleCart = $this->cashSaleCartData();
         $data = match ($this->section) {
             'overview' => ['journal' => $journal(), 'stats' => $stats()],
             'sales' => [
                 'activeMembers' => $activeMembers(),
                 'categories' => DB::table('category')->orderBy('cat_name')->get(),
-                'products' => $products(),
-                'stats' => $stats(),
+                'products' => $products()
+                    ->filter(fn ($product): bool => ! $product->stocktaken || (int) $product->stock > 0)
+                    ->values(),
+                'stats' => array_merge($stats(), [
+                    'member_balance' => DB::table('members')->where('m_id', auth()->id())->value('balance') ?? 0,
+                ]),
+                'cashSaleCartItems' => $cashSaleCart['items'],
+                'cashSaleTotal' => $cashSaleCart['total'],
             ],
             'members' => [
                 'members' => DB::table('members')
@@ -187,14 +199,7 @@ class ClubApp extends Component
                 'stats' => $stats(),
             ],
             'reports' => [
-                'journal' => $journal(),
-                'balances' => DB::table('members')
-                    ->leftJoin('titles', 'members.title_id', '=', 'titles.title_id')
-                    ->orderByDesc('members.balance')
-                    ->orderBy('members.last_name')
-                    ->select('members.*', 'titles.title_name')
-                    ->get(),
-                'stockLevels' => $products()->sortBy('stock')->values(),
+                ...$this->reportPageData(),
                 'lastBill' => DB::table('journal')->where('event_type', 700)->max('timestamp'),
             ],
             'profile' => [
